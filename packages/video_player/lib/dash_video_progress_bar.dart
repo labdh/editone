@@ -1,0 +1,278 @@
+import 'package:chewie/chewie.dart';
+import 'package:chewie/src/progress_bar.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:video_player/video_player.dart';
+
+class DashVideoProgressBar extends StatefulWidget {
+  DashVideoProgressBar(
+    this.controller, {
+    ChewieProgressColors? colors,
+    this.onDragEnd,
+    this.onDragStart,
+    this.onDragUpdate,
+    this.draggableProgressBar = true,
+    super.key,
+    required this.barHeight,
+    required this.handleHeight,
+    required this.drawShadow,
+    required this.onSeek,
+  }) : colors = colors ?? ChewieProgressColors();
+
+  final VideoPlayerController controller;
+  final ChewieProgressColors colors;
+  final void Function()? onDragStart;
+  final void Function()? onDragEnd;
+  final void Function()? onDragUpdate;
+  final void Function(Duration from, Duration to)? onSeek;
+
+  final double barHeight;
+  final double handleHeight;
+  final bool drawShadow;
+  final bool draggableProgressBar;
+
+  @override
+  // ignore: library_private_types_in_public_api
+  _DashVideoProgressBarState createState() {
+    return _DashVideoProgressBarState();
+  }
+}
+
+class _DashVideoProgressBarState extends State<DashVideoProgressBar> {
+  void listener() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  bool _controllerWasPlaying = false;
+
+  Offset? _latestDraggableOffset;
+
+  VideoPlayerController get controller => widget.controller;
+
+  Duration from = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(listener);
+  }
+
+  @override
+  void deactivate() {
+    controller.removeListener(listener);
+    super.deactivate();
+  }
+
+  void _seekToRelativePosition(Offset globalPosition) {
+    controller.seekTo(context.calcRelativePosition(
+      controller.value.duration,
+      globalPosition,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Center(
+      child: DashStaticProgressBar(
+        value: controller.value,
+        colors: widget.colors,
+        barHeight: widget.barHeight,
+        handleHeight: widget.handleHeight,
+        drawShadow: widget.drawShadow,
+        latestDraggableOffset: _latestDraggableOffset,
+      ),
+    );
+
+    return widget.draggableProgressBar
+        ? GestureDetector(
+            onHorizontalDragStart: (DragStartDetails details) {
+              from = controller.value.position;
+              if (!controller.value.isInitialized) {
+                return;
+              }
+              _controllerWasPlaying = controller.value.isPlaying;
+              if (_controllerWasPlaying) {
+                controller.pause();
+              }
+
+              widget.onDragStart?.call();
+            },
+            onHorizontalDragUpdate: (DragUpdateDetails details) {
+              if (!controller.value.isInitialized) {
+                return;
+              }
+
+              final currentOffset = details.globalPosition;
+              if (_latestDraggableOffset != null && (currentOffset.dx - _latestDraggableOffset!.dx).abs() > 0) {
+                _seekToRelativePosition(_latestDraggableOffset!);
+              }
+
+              _latestDraggableOffset = details.globalPosition;
+              listener();
+
+              widget.onDragUpdate?.call();
+            },
+            onHorizontalDragEnd: (DragEndDetails details) {
+              if (_controllerWasPlaying) {
+                controller.play();
+              }
+
+              if (_latestDraggableOffset != null) {
+                _latestDraggableOffset = null;
+              }
+
+              widget.onDragEnd?.call();
+              widget.onSeek?.call(
+                  from,
+                  context.calcRelativePosition(
+                    controller.value.duration,
+                    details.globalPosition,
+                  ));
+            },
+            onTapDown: (TapDownDetails details) {
+              if (!controller.value.isInitialized) {
+                return;
+              }
+              _seekToRelativePosition(details.globalPosition);
+            },
+            child: child,
+          )
+        : child;
+  }
+}
+
+class DashStaticProgressBar extends StatelessWidget {
+  const DashStaticProgressBar({
+    super.key,
+    required this.value,
+    required this.colors,
+    required this.barHeight,
+    required this.handleHeight,
+    required this.drawShadow,
+    this.latestDraggableOffset,
+  });
+
+  final Offset? latestDraggableOffset;
+  final VideoPlayerValue value;
+  final ChewieProgressColors colors;
+
+  final double barHeight;
+  final double handleHeight;
+  final bool drawShadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height,
+      width: MediaQuery.of(context).size.width,
+      color: const Color(0x00000000),
+      child: CustomPaint(
+        painter: _DashProgressBarPainter(
+          value: value,
+          draggableValue: latestDraggableOffset != null
+              ? context.calcRelativePosition(
+                  value.duration,
+                  latestDraggableOffset!,
+                )
+              : null,
+          colors: colors,
+          barHeight: barHeight,
+          handleHeight: handleHeight,
+          drawShadow: drawShadow,
+        ),
+      ),
+    );
+  }
+}
+
+class _DashProgressBarPainter extends CustomPainter {
+  _DashProgressBarPainter({
+    required this.value,
+    required this.colors,
+    required this.barHeight,
+    required this.handleHeight,
+    required this.drawShadow,
+    required this.draggableValue,
+  });
+
+  VideoPlayerValue value;
+  ChewieProgressColors colors;
+
+  final double barHeight;
+  final double handleHeight;
+  final bool drawShadow;
+
+  /// The value of the draggable progress bar.
+  /// If null, the progress bar is not being dragged.
+  final Duration? draggableValue;
+
+  @override
+  bool shouldRepaint(CustomPainter painter) {
+    return true;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final baseOffset = size.height / 2 - barHeight / 2;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromPoints(
+          Offset(0.0, baseOffset),
+          Offset(size.width, baseOffset + barHeight),
+        ),
+        const Radius.circular(4.0),
+      ),
+      colors.backgroundPaint,
+    );
+    if (!value.isInitialized) {
+      return;
+    }
+    final double playedPartPercent =
+        (draggableValue != null ? draggableValue!.inMilliseconds : value.position.inMilliseconds) /
+            value.duration.inMilliseconds;
+    final double playedPart = playedPartPercent > 1 ? size.width : playedPartPercent * size.width;
+    for (final DurationRange range in value.buffered) {
+      final double start = range.startFraction(value.duration) * size.width;
+      final double end = range.endFraction(value.duration) * size.width;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromPoints(
+            Offset(start, baseOffset),
+            Offset(end, baseOffset + barHeight),
+          ),
+          const Radius.circular(4.0),
+        ),
+        colors.bufferedPaint,
+      );
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromPoints(
+          Offset(0.0, baseOffset),
+          Offset(playedPart, baseOffset + barHeight),
+        ),
+        const Radius.circular(4.0),
+      ),
+      colors.playedPaint,
+    );
+
+    if (drawShadow) {
+      final Path shadowPath = Path()
+        ..addOval(
+          Rect.fromCircle(
+            center: Offset(playedPart, baseOffset + barHeight / 2),
+            radius: handleHeight,
+          ),
+        );
+
+      canvas.drawShadow(shadowPath, const Color(0xFFFFFFFF), 0.2, false);
+    }
+
+    canvas.drawCircle(
+      Offset(playedPart, baseOffset + barHeight / 2),
+      handleHeight,
+      colors.handlePaint,
+    );
+  }
+}

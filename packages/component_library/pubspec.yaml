@@ -1,0 +1,26 @@
+name: component_library
+description: "Flutter Package for reusable components and styling"
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  analytics:
+    path: ../analytics
+
+  visibility_detector: ^0.4.0+2
+  uuid: ^4.5.1
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.0.5
+  fluttertoast: ^8.2.10
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^7.0.0
+
+flutter:
+  disable-swift-package-manager: true
